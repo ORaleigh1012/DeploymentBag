@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Deployment Bag Sizing</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: Arial, Helvetica, sans-serif;
+      background: #ffffff;
+      color: #000000;
+      padding: 40px 32px;
+    }
+
+    h1 {
+      font-size: 28px;
+      font-weight: bold;
+      margin-bottom: 28px;
+    }
+
+    .field {
+      margin-bottom: 16px;
+    }
+
+    label {
+      display: block;
+      font-size: 15px;
+      margin-bottom: 6px;
+    }
+
+    input[type="number"] {
+      display: block;
+      width: 220px;
+      padding: 8px 10px;
+      font-size: 15px;
+      border: 1px solid #aaa;
+      border-radius: 3px;
+      font-family: Arial, Helvetica, sans-serif;
+    }
+
+    input[type="number"]:focus {
+      outline: 2px solid #555;
+    }
+
+    input[type="number"]::-webkit-inner-spin-button,
+    input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; }
+    input[type="number"] { -moz-appearance: textfield; }
+
+    .spacer { height: 12px; }
+
+    button {
+      margin-top: 8px;
+      padding: 10px 24px;
+      font-size: 14px;
+      font-family: Arial, Helvetica, sans-serif;
+      background: #f0f0f0;
+      border: 1px solid #aaa;
+      border-radius: 3px;
+      cursor: pointer;
+    }
+
+    button:hover { background: #e0e0e0; }
+
+    .error {
+      margin-top: 10px;
+      font-size: 13px;
+      color: red;
+      display: none;
+    }
+  </style>
+</head>
+<body>
+
+  <h1>Deployment Bag Sizing</h1>
+
+  <div class="field">
+    <label>Height (inches)</label>
+    <input type="number" id="height" min="0.1" step="0.25" />
+  </div>
+
+  <div class="field">
+    <label>Width (inches)</label>
+    <input type="number" id="width" min="0.1" step="0.25" />
+  </div>
+
+  <div class="spacer"></div>
+
+  <div class="field">
+    <label>Seam Allowance (inches)</label>
+    <input type="number" id="seam" min="0" step="0.125" />
+  </div>
+
+  <button onclick="generatePDF()">Download PDF</button>
+  <p class="error" id="error-msg">Please enter valid positive numbers for all fields.</p>
+
+<script>
+function getValues() {
+  return {
+    w: parseFloat(document.getElementById('width').value),
+    h: parseFloat(document.getElementById('height').value),
+    s: parseFloat(document.getElementById('seam').value),
+  };
+}
+
+function isValid({ w, h, s }) {
+  return !isNaN(w) && !isNaN(h) && !isNaN(s) && w > 0 && h > 0 && s >= 0;
+}
+
+function generatePDF() {
+  const vals = getValues();
+  const errEl = document.getElementById('error-msg');
+
+  if (!isValid(vals)) {
+    errEl.style.display = 'block';
+    return;
+  }
+  errEl.style.display = 'none';
+
+  const { w, h, s } = vals;
+  const unit = 'in';
+  const { jsPDF } = window.jspdf;
+
+  // Landscape letter: 792 x 612 pt
+  const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'letter' });
+
+  const pageW = 792;
+  const pageH = 612;
+  const marginPt = 36;
+
+  function toPt(val) { return val * 72; }
+
+  const wPt          = toPt(w);
+  const hPt          = toPt(h);
+  const sPt          = toPt(s);
+  const outerWPt     = wPt + sPt * 2;
+  const outerHPt     = hPt + sPt * 2;
+  const flapInnerW   = wPt / 2;
+  const flapOuterWPt = flapInnerW + sPt * 2;
+  const flapW_display = Math.round((w / 2) * 1000) / 1000;
+
+  const totalWPt = outerWPt + flapOuterWPt;
+
+  // Leave room on all sides for dimension labels
+  const labelPad = 30;
+  const availW = pageW - marginPt * 2 - labelPad * 2;
+  const availH = pageH - marginPt * 2 - labelPad * 2;
+  const scale  = Math.min(availW / totalWPt, availH / outerHPt);
+
+  // Center drawing on page
+  const originX = marginPt + labelPad + (availW - totalWPt * scale) / 2;
+  const originY = marginPt + labelPad + (availH - outerHPt * scale) / 2;
+
+  // Drawing helpers — black only
+  function rect(x, y, rw, rh, lw, dash) {
+    doc.setDrawColor(0, 0, 0);
+    doc.setLineWidth(lw);
+    doc.setLineDashPattern(dash ? [dash, dash] : [], 0);
+    doc.rect(originX + x * scale, originY + y * scale, rw * scale, rh * scale, 'S');
+  }
+
+  function line(x1, y1, x2, y2, lw, dash) {
+    doc.setDrawColor(0, 0, 0);
+    doc.setLineWidth(lw);
+    doc.setLineDashPattern(dash ? [dash, dash] : [], 0);
+    doc.line(
+      originX + x1 * scale, originY + y1 * scale,
+      originX + x2 * scale, originY + y2 * scale
+    );
+  }
+
+  // Outer cutting rectangle (main piece)
+  rect(0, 0, outerWPt, outerHPt, 1.5);
+
+  // Inner finished rectangle
+  rect(sPt, sPt, wPt, hPt, 0.75);
+
+  // Center fold line (dashed, full outer height)
+  line(sPt + wPt / 2, 0, sPt + wPt / 2, outerHPt, 0.75, 4);
+
+  // Flap outer rectangle
+  rect(outerWPt, 0, flapOuterWPt, outerHPt, 1.5);
+
+  // Flap inner rectangle
+  rect(outerWPt + sPt, sPt, flapInnerW, hPt, 0.75);
+
+  // Dimension labels — black, bold, 8pt
+  doc.setLineDashPattern([], 0);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8);
+  doc.setTextColor(0, 0, 0);
+
+  // Main width above
+  doc.text(`${w} ${unit}`,
+    originX + (sPt + wPt / 2) * scale,
+    originY - 8,
+    { align: 'center' });
+
+  // Main height, left side rotated
+  doc.text(`${h} ${unit}`,
+    originX - 10,
+    originY + (sPt + hPt / 2) * scale,
+    { angle: 90, align: 'center' });
+
+  // Flap width above
+  doc.text(`${flapW_display} ${unit}`,
+    originX + (outerWPt + sPt + flapInnerW / 2) * scale,
+    originY - 8,
+    { align: 'center' });
+
+  // Seam allowance below the drawing
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8);
+  doc.text(`SA: ${s} ${unit}`,
+    originX + (totalWPt / 2) * scale,
+    originY + outerHPt * scale + 16,
+    { align: 'center' });
+
+  doc.save('deployment_bag_sizing.pdf');
+}
+</script>
+</body>
+</html>
